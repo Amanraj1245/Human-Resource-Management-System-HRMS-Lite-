@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from datetime import date, datetime
@@ -20,7 +20,6 @@ try:
     Base.metadata.create_all(bind=engine)
 except Exception as e:
     print(f"❌ DATABASE CONNECTION ERROR: {e}")
-    # We continue so the app doesn't crash immediately, giving a chance to see the error on /api/health if needed
     pass
 
 app = FastAPI(title="HRMS Lite API", version="1.0.0")
@@ -34,16 +33,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ==================== Employee Endpoints ====================
+# ==================== Root Route (NEW) ====================
+@app.get("/")
+def root():
+    return {
+        "message": "HRMS Lite API is running",
+        "docs": "/docs",
+        "health": "/api/health"
+    }
 
+# ==================== Employee Endpoints ====================
 @app.post("/api/employees", response_model=schemas.EmployeeResponse)
 def create_employee(employee: schemas.EmployeeCreate, db: Session = Depends(get_db)):
-    # Check if employee_id already exists
     db_employee_id = db.query(models.Employee).filter(models.Employee.employee_id == employee.employee_id).first()
     if db_employee_id:
         raise HTTPException(status_code=400, detail="Employee ID already exists")
     
-    # Check if email already exists
     db_email = db.query(models.Employee).filter(models.Employee.email == employee.email).first()
     if db_email:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -72,7 +77,6 @@ def update_employee(employee_id: int, employee: schemas.EmployeeUpdate, db: Sess
     if not db_employee:
         raise HTTPException(status_code=404, detail="Employee not found")
     
-    # Check email uniqueness if updating email
     if employee.email and employee.email != db_employee.email:
         existing = db.query(models.Employee).filter(models.Employee.email == employee.email).first()
         if existing:
@@ -97,15 +101,12 @@ def delete_employee(employee_id: int, db: Session = Depends(get_db)):
     return {"message": "Employee deleted successfully"}
 
 # ==================== Attendance Endpoints ====================
-
 @app.post("/api/attendance", response_model=schemas.AttendanceResponse)
 def mark_attendance(attendance: schemas.AttendanceCreate, db: Session = Depends(get_db)):
-    # Check if employee exists
     employee = db.query(models.Employee).filter(models.Employee.id == attendance.employee_id).first()
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
     
-    # Check if attendance already exists for this date
     existing = db.query(models.Attendance).filter(
         and_(
             models.Attendance.employee_id == attendance.employee_id,
@@ -176,7 +177,6 @@ def delete_attendance(attendance_id: int, db: Session = Depends(get_db)):
     return {"message": "Attendance record deleted successfully"}
 
 # ==================== Dashboard Endpoints ====================
-
 @app.get("/api/dashboard/stats", response_model=schemas.DashboardStats)
 def get_dashboard_stats(db: Session = Depends(get_db)):
     total_employees = db.query(func.count(models.Employee.id)).scalar()
@@ -237,27 +237,24 @@ def health_check():
     return {"message": "HRMS Lite API is running"}
 
 # ==================== Static Files (Frontend) ====================
-
-# Build path relative to this file (backend/src/main.py -> frontend/dist)
-frontend_build_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend", "dist")
+frontend_build_dir = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    "frontend",
+    "dist"
+)
 
 if os.path.exists(frontend_build_dir):
-    # Mount assets folder
     app.mount("/assets", StaticFiles(directory=os.path.join(frontend_build_dir, "assets")), name="assets")
 
-    # Catch-all route for SPA
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        # Allow API calls to pass through
         if full_path.startswith("api"):
-             raise HTTPException(status_code=404, detail="API route not found")
+            raise HTTPException(status_code=404, detail="API route not found")
         
-        # Check if file exists in build dir
         file_path = os.path.join(frontend_build_dir, full_path)
         if os.path.exists(file_path) and os.path.isfile(file_path):
             return FileResponse(file_path)
             
-        # Fallback to index.html
         return FileResponse(os.path.join(frontend_build_dir, "index.html"))
 else:
     print("Frontend build directory not found. Please run 'npm run build' in frontend directory.")
