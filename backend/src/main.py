@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
@@ -33,7 +33,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ==================== Root Route (NEW) ====================
+# ==================== Root Route ====================
 @app.get("/")
 def root():
     return {
@@ -41,6 +41,14 @@ def root():
         "docs": "/docs",
         "health": "/api/health"
     }
+
+# ==================== Global Error Handling ====================
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal Server Error", "details": str(exc)},
+    )
 
 # ==================== Employee Endpoints ====================
 @app.post("/api/employees", response_model=schemas.EmployeeResponse)
